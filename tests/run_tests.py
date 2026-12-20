@@ -22,6 +22,10 @@ from pathlib import Path
 
 import yaml
 
+# Every HTTP request in this script targets a loopback test server. Do not
+# route those requests through a runner or developer proxy configuration.
+LOCAL_HTTP_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import model_dispatch
@@ -48,7 +52,7 @@ def wait_health(url: str, timeout: float = 30):
     last_error = "no request completed"
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(url + "/health", timeout=0.5) as response:
+            with LOCAL_HTTP_OPENER.open(url + "/health", timeout=0.5) as response:
                 if response.status == 200:
                     return
         except Exception as exc:
@@ -66,7 +70,7 @@ def post_json(url: str, payload: dict, timeout: float = 30):
         headers={"Content-Type": "application/json", "Accept": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with LOCAL_HTTP_OPENER.open(request, timeout=timeout) as response:
         return response.status, json.loads(response.read().decode("utf-8"))
 
 
@@ -76,14 +80,14 @@ def post_raw(url: str, body: bytes, content_type: str | None):
         headers["Content-Type"] = content_type
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=10) as response:
+        with LOCAL_HTTP_OPENER.open(request, timeout=10) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()
 
 
 def get_json(url: str):
-    with urllib.request.urlopen(url, timeout=5) as response:
+    with LOCAL_HTTP_OPENER.open(url, timeout=5) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
@@ -174,7 +178,12 @@ def dispatcher_process(request_timeout=120, sse_delay=0.2):
             process = subprocess.Popen(
                 [sys.executable, str(DISPATCHER), "--config", str(config)],
                 cwd=ROOT,
-                env={**os.environ, "INFERENCEDOCK_SETTINGS_PATH": str(tmp_path / "settings.json")},
+                env={
+                    **os.environ,
+                    "INFERENCEDOCK_SETTINGS_PATH": str(tmp_path / "settings.json"),
+                    "NO_PROXY": "127.0.0.1,localhost,::1",
+                    "no_proxy": "127.0.0.1,localhost,::1",
+                },
                 stdout=log_file,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
@@ -236,7 +245,7 @@ def test_switching_rejects_busy_stream_then_retries(base: str, events: Path, run
                 headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
                 method="POST",
             )
-            response = urllib.request.urlopen(request, timeout=20)
+            response = LOCAL_HTTP_OPENER.open(request, timeout=20)
             try:
                 line = response.readline()
                 first["chunks"] = 1 if line.startswith(b"data:") else 0
@@ -396,7 +405,7 @@ def test_request_metrics(base: str, events: Path, run_id: str):
         headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
         method="POST",
     )
-    response = urllib.request.urlopen(request, timeout=20)
+    response = LOCAL_HTTP_OPENER.open(request, timeout=20)
     try:
         line = response.readline()
         assert line.startswith(b"data:")
@@ -462,7 +471,7 @@ def test_stream_metrics_complete(base: str, events: Path, run_id: str):
 def test_responses_stream_metrics_complete(base: str, events: Path, run_id: str):
     body = json.dumps({"model": "fake-beta", "stream": True, "input": "hello"}).encode("utf-8")
     request = urllib.request.Request(base + "/v1/responses", data=body, headers={"Content-Type": "application/json", "Accept": "text/event-stream"}, method="POST")
-    with urllib.request.urlopen(request, timeout=20) as response:
+    with LOCAL_HTTP_OPENER.open(request, timeout=20) as response:
         assert b"response.completed" in response.read()
     deadline = time.monotonic() + 3
     while time.monotonic() < deadline:
@@ -562,7 +571,7 @@ def test_cross_site_requests_are_rejected(base: str, events: Path, run_id: str):
             req.data = b"{}"
             req.add_header("Content-Type", "application/json")
         try:
-            with urllib.request.urlopen(req, timeout=5) as response:
+            with LOCAL_HTTP_OPENER.open(req, timeout=5) as response:
                 return response.status
         except urllib.error.HTTPError as exc:
             return exc.code
@@ -587,7 +596,7 @@ def test_cancel_isolated_by_request_id(base: str, events: Path, run_id: str):
             },
             method="POST",
         )
-        response = urllib.request.urlopen(request, timeout=20)
+        response = LOCAL_HTTP_OPENER.open(request, timeout=20)
         assert response.headers["X-InferenceDock-Request-ID"] == request_id
         assert response.readline().startswith(b"data:")
         return response
@@ -619,7 +628,7 @@ def test_request_id_rejects_header_injection(base: str, events: Path, run_id: st
         method="POST",
     )
     try:
-        response = urllib.request.urlopen(request, timeout=5)
+        response = LOCAL_HTTP_OPENER.open(request, timeout=5)
     except urllib.error.HTTPError as exc:
         assert exc.code == 400
         assert "X-InferenceDock-Request-ID" not in exc.headers
@@ -683,7 +692,7 @@ def test_stream_timeout_returns_structured_end_without_traceback():
             headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
             method="POST",
         )
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with LOCAL_HTTP_OPENER.open(request, timeout=5) as response:
             body = response.read()
         assert b'"type": "upstream_timeout"' in body
         assert b"data: [DONE]" in body
@@ -1935,7 +1944,7 @@ def test_mlx_metal_timeout_recovers_once_before_response():
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(request, timeout=5) as response:
+            with LOCAL_HTTP_OPENER.open(request, timeout=5) as response:
                 assert response.status == 200
             assert UpstreamHandler.attempts == 2
             assert UpstreamHandler.saw_auth is True
