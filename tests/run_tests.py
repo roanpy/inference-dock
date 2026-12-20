@@ -618,6 +618,10 @@ def test_cancel_isolated_by_request_id(base: str, events: Path, run_id: str):
 
 
 def test_request_id_rejects_header_injection(base: str, events: Path, run_id: str):
+    assert model_dispatch._valid_request_id("trace-123.abc_")
+    assert not model_dispatch._valid_request_id("")
+    assert not model_dispatch._valid_request_id("unsafe id")
+    assert not model_dispatch._valid_request_id("unsafe\r\nX-Injected: yes")
     request = urllib.request.Request(
         base + "/v1/chat/completions",
         data=json.dumps({"model": "fake-alpha", "messages": []}).encode("utf-8"),

@@ -80,6 +80,13 @@ def _path(value: Any, name: str) -> Path:
         raise ConfigError(f"{name} is not a valid path") from exc
 
 
+def _valid_request_id(value: str) -> bool:
+    return bool(value) and len(value) <= 128 and all(
+        ch in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."
+        for ch in value
+    )
+
+
 def _bool(value: Any, name: str) -> bool:
     if not isinstance(value, bool):
         raise ConfigError(f"{name} must be a boolean")
@@ -3009,7 +3016,7 @@ class DispatchHandler(BaseHTTPRequestHandler):
 
         request_started = False
         request_id = self.headers.get("X-InferenceDock-Request-ID") or uuid.uuid4().hex
-        if len(request_id) > 128 or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_." for ch in request_id):
+        if not _valid_request_id(request_id):
             self._error(DispatchError("invalid X-InferenceDock-Request-ID", 400, "invalid_request_error"))
             return
         started_at = time.monotonic()
