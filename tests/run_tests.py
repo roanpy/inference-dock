@@ -592,6 +592,27 @@ def test_cancel_isolated_by_request_id(base: str, events: Path, run_id: str):
     assert get_json(base + "/v1/status")["active_requests"] == 0
 
 
+def test_request_id_rejects_header_injection(base: str, events: Path, run_id: str):
+    request = urllib.request.Request(
+        base + "/v1/chat/completions",
+        data=json.dumps({"model": "fake-alpha", "messages": []}).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "X-InferenceDock-Request-ID": "unsafe id",
+        },
+        method="POST",
+    )
+    try:
+        response = urllib.request.urlopen(request, timeout=5)
+    except urllib.error.HTTPError as exc:
+        assert exc.code == 400
+        assert "X-InferenceDock-Request-ID" not in exc.headers
+        assert b"invalid X-InferenceDock-Request-ID" in exc.read()
+    else:
+        response.close()
+        raise AssertionError("unsafe request id was accepted")
+
+
 def test_same_model_cold_start_is_coalesced(base: str, events: Path, run_id: str):
     post_json(base + "/v1/unload", {})
     barrier = threading.Barrier(3)
@@ -2810,7 +2831,7 @@ def test_config_validation():
 
 
 def main():
-    tests = [test_unknown_model, test_responses_api_uses_same_dispatch_path, test_models_listing, test_alias_routes_to_canonical_model, test_switch_api_and_content_type, test_settings_api, test_cancel_rejects_non_json_body, test_unload, test_request_metrics, test_stream_metrics_complete, test_responses_stream_metrics_complete, test_responses_background_is_rejected, test_stream_client_disconnect_finishes, test_cancel_keeps_model_loaded, test_cancel_isolated_by_request_id, test_cross_site_requests_are_rejected, test_same_model_cold_start_is_coalesced, test_switching_rejects_busy_stream_then_retries]
+    tests = [test_unknown_model, test_responses_api_uses_same_dispatch_path, test_models_listing, test_alias_routes_to_canonical_model, test_switch_api_and_content_type, test_settings_api, test_cancel_rejects_non_json_body, test_unload, test_request_metrics, test_stream_metrics_complete, test_responses_stream_metrics_complete, test_responses_background_is_rejected, test_stream_client_disconnect_finishes, test_cancel_keeps_model_loaded, test_cancel_isolated_by_request_id, test_request_id_rejects_header_injection, test_cross_site_requests_are_rejected, test_same_model_cold_start_is_coalesced, test_switching_rejects_busy_stream_then_retries]
     with dispatcher_process() as (base, events, log, run_id):
         print(f"dispatcher={base}", flush=True)
         for test in tests:
