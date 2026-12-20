@@ -176,7 +176,19 @@ def dispatcher_process(request_timeout=120, sse_delay=0.2):
                 start_new_session=True,
             )
             try:
-                wait_health(base)
+                try:
+                    wait_health(base)
+                except AssertionError as exc:
+                    process_status = process.poll()
+                    try:
+                        startup_log = log.read_text(encoding="utf-8", errors="replace").strip()
+                    except OSError as log_error:
+                        startup_log = f"could not read dispatcher log: {log_error}"
+                    if not startup_log:
+                        startup_log = "<empty>"
+                    raise AssertionError(
+                        f"{exc}; dispatcher exit={process_status}; startup log: {startup_log}"
+                    ) from exc
                 yield base, events_path, log, dispatcher_run(base)
             finally:
                 if process.poll() is None:
