@@ -47,6 +47,19 @@ def free_port() -> int:
             return port
 
 
+def direct_health_probe(url: str) -> str:
+    port = int(url.rsplit(":", 1)[1])
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1) as connection:
+            connection.settimeout(1)
+            connection.sendall(
+                b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+            )
+            return repr(connection.recv(512))
+    except OSError as exc:
+        return f"{type(exc).__name__}: {exc}"
+
+
 def wait_health(url: str, timeout: float = 30):
     deadline = time.monotonic() + timeout
     last_error = "no request completed"
@@ -59,7 +72,8 @@ def wait_health(url: str, timeout: float = 30):
             last_error = f"{type(exc).__name__}: {exc}"
             time.sleep(0.1)
     raise AssertionError(
-        f"dispatcher did not become healthy at {url}; last health error: {last_error}"
+        f"dispatcher did not become healthy at {url}; last health error: {last_error}; "
+        f"direct TCP probe: {direct_health_probe(url)}"
     )
 
 
