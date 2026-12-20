@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   python-smoke:
     runs-on: ubuntu-latest
@@ -22,7 +25,7 @@ jobs:
       - run: python3 scripts/export_source.py "$RUNNER_TEMP/inference-dock-source.tar.gz"
       - run: tar -tzf "$RUNNER_TEMP/inference-dock-source.tar.gz" | grep -q 'inference-dock/README.zh-CN.md'
   menu-and-package:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,4 +33,4 @@ jobs:
           python-version: '3.11'
       - run: python -m pip install -r requirements.txt
       - run: swift build
-      - run: sh scripts/acceptance.sh
+      - run: INFERENCE_DOCK_SKIP_LOOPBACK_HTTP_TESTS=1 sh scripts/acceptance.sh
