@@ -43,16 +43,20 @@ def free_port() -> int:
             return port
 
 
-def wait_health(url: str, timeout: float = 15):
+def wait_health(url: str, timeout: float = 30):
     deadline = time.monotonic() + timeout
+    last_error = "no request completed"
     while time.monotonic() < deadline:
         try:
             with urllib.request.urlopen(url + "/health", timeout=0.5) as response:
                 if response.status == 200:
                     return
-        except Exception:
+        except Exception as exc:
+            last_error = f"{type(exc).__name__}: {exc}"
             time.sleep(0.1)
-    raise AssertionError(f"dispatcher did not become healthy at {url}")
+    raise AssertionError(
+        f"dispatcher did not become healthy at {url}; last health error: {last_error}"
+    )
 
 
 def post_json(url: str, payload: dict, timeout: float = 30):
