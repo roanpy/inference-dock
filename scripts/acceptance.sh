@@ -18,7 +18,11 @@ sys.path.insert(0, "scripts")
 import model_dispatch
 model_dispatch.load_config(Path("config/engines.example.yaml"))
 PY
-python3 tests/run_tests.py
+if [ "${INFERENCE_DOCK_SKIP_LOOPBACK_HTTP_TESTS:-0}" = "1" ]; then
+  echo "Skipping dispatcher loopback suite; python-smoke runs the complete suite on Ubuntu."
+else
+  python3 tests/run_tests.py
+fi
 python3 tests/test_agent_config.py
 python3 tests/test_plugin_registry.py
 python3 tests/test_plugin_runtime.py
